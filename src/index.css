@@ -1,0 +1,146 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Chakra Petch", ui-sans-serif, system-ui, sans-serif;
+  --font-ui: "Rajdhani", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Share Tech Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-sv-void: #05090a;
+  --color-sv-panel: #0c1412;
+  --color-sv-panel-hi: #15231f;
+  --color-sv-bevel: #2a423a;
+  --color-sv-emerald: #38f29c;
+  --color-sv-emerald-dim: #1d8a5b;
+  --color-sv-amber: #f5b942;
+  --color-sv-crimson: #f25555;
+  --color-sv-cyan: #48d9f2;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: #05090a;
+    color: #e4f7ee;
+    font-family: "Rajdhani", ui-sans-serif, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+    touch-action: none;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:focus-visible {
+    outline: 2px solid #38f29c;
+    outline-offset: 2px;
+  }
+}
+
+/* Brushed dark gunmetal mechanical console panel — solid rgba, zero backdrop-filter */
+.sv-console-panel {
+  background:
+    repeating-linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.015) 0px,
+      rgba(255, 255, 255, 0.015) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    linear-gradient(180deg, #101a17 0%, #09100e 52%, #0c1412 100%);
+  border-left: 2px solid #2b443b;
+  box-shadow: inset 1px 0 0 rgba(56, 242, 156, 0.14), -8px 0 24px rgba(0, 0, 0, 0.65);
+}
+
+.sv-screen {
+  background: linear-gradient(180deg, rgba(6, 18, 14, 0.96) 0%, rgba(10, 26, 20, 0.94) 100%);
+  border: 1px solid #234739;
+  box-shadow: inset 0 1px 0 rgba(56, 242, 156, 0.16), inset 0 0 18px rgba(16, 185, 129, 0.06);
+}
+
+.sv-modal {
+  background:
+    repeating-linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.014) 0px,
+      rgba(255, 255, 255, 0.014) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    linear-gradient(180deg, #0f1a16 0%, #080f0d 100%);
+  border: 1px solid #305245;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(56, 242, 156, 0.22);
+}
+
+.sv-btn-primary {
+  background: #38f29c;
+  color: #05160e;
+  border: 1px solid #80ffc2;
+  font-family: "Chakra Petch", sans-serif;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms ease;
+}
+
+.sv-btn-primary:hover {
+  background: #5ff8b2;
+  transform: translateY(-1px);
+}
+
+.sv-btn-primary:active {
+  transform: translateY(0);
+}
+
+.sv-btn-secondary {
+  background: rgba(16, 30, 25, 0.94);
+  color: #d6f3e6;
+  border: 1px solid #2b4c3f;
+  font-family: "Chakra Petch", sans-serif;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.sv-btn-secondary:hover {
+  border-color: #38f29c;
+  background: rgba(24, 48, 39, 0.96);
+}
+
+.sv-btn-secondary:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.sv-chamfer {
+  clip-path: polygon(8px 0%, 100% 0%, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0% 100%, 0% 8px);
+}
+
+.sv-chamfer-sm {
+  clip-path: polygon(5px 0%, 100% 0%, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0% 100%, 0% 5px);
+}
+
+.sv-text-shadow {
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85), 0 0 18px rgba(56, 242, 156, 0.25);
+}
+
+/* Custom thin scrollbar for mission select / settings modal */
+.sv-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.sv-scroll::-webkit-scrollbar-track {
+  background: #08110e;
+}
+
+.sv-scroll::-webkit-scrollbar-thumb {
+  background: #2b4d3f;
+}
+
+.sv-scroll::-webkit-scrollbar-thumb:hover {
+  background: #38f29c;
+}

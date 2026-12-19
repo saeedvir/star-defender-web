@@ -1,0 +1,6 @@
+{
+  "name": "Star Vanguard",
+  "description": "An advanced 3D arcade space shooter inspired by Star Defender, featuring 7 distinct weapons, biomechanical alien enemies, collectible upgrades, 10 campaign missions, and multi-phase boss battles.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
