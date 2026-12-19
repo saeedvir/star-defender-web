@@ -59,11 +59,66 @@ export function clampToBounds(
   x: number,
   z: number,
   bounds: Bounds2D = PLAYFIELD_BOUNDS,
-  margin = 1.0,
+  marginX = 1.0,
+  marginZ = marginX,
 ): { x: number; z: number } {
   return {
-    x: Math.max(bounds.minX + margin, Math.min(bounds.maxX - margin, x)),
-    z: Math.max(bounds.minZ + margin, Math.min(bounds.maxZ - margin, z)),
+    x: Math.max(bounds.minX + marginX, Math.min(bounds.maxX - marginX, x)),
+    z: Math.max(bounds.minZ + marginZ, Math.min(bounds.maxZ - marginZ, z)),
+  };
+}
+
+/**
+ * Computes the horizontal half-span visible at world plane (y = 0, z)
+ * for a centered perspective camera looking down at (0, 0, lookZ).
+ */
+export function computeVisibleHalfWidth(params: {
+  camY: number;
+  camZ: number;
+  lookZ: number;
+  fovDeg: number;
+  aspect: number;
+  z: number;
+  camFollowFactor?: number;
+}): number {
+  const { camY, camZ, lookZ, fovDeg, aspect, z } = params;
+  const dy = -camY;
+  const dz = lookZ - camZ;
+  const len = Math.hypot(dy, dz) || 1;
+  const dirY = dy / len;
+  const dirZ = dz / len;
+  const depth = Math.max(1, -camY * dirY + (z - camZ) * dirZ);
+  const fovRad = (fovDeg * Math.PI) / 180;
+  const rawHalfW = depth * Math.tan(fovRad / 2) * Math.max(0.3, aspect);
+  const follow = Math.max(0, Math.min(0.4, params.camFollowFactor ?? 0));
+  return rawHalfW / (1 - follow);
+}
+
+/**
+ * Computes player bounds that match the actual visible viewport width at depth z
+ * so the ship can reach the full left/right edges on wide/landscape displays
+ * while staying cleanly on-screen on narrow portrait screens.
+ */
+export function computeDynamicPlayerBounds(params: {
+  camY: number;
+  camZ: number;
+  lookZ: number;
+  fovDeg: number;
+  aspect: number;
+  z: number;
+  camFollowFactor?: number;
+  baseBounds?: Bounds2D;
+  maxHalfWidth?: number;
+}): Bounds2D {
+  const base = params.baseBounds ?? PLAYFIELD_BOUNDS;
+  const visibleHalf = computeVisibleHalfWidth(params);
+  const cap = params.maxHalfWidth ?? 36;
+  const halfX = Math.max(8, Math.min(cap, visibleHalf));
+  return {
+    minX: -halfX,
+    maxX: halfX,
+    minZ: base.minZ,
+    maxZ: base.maxZ,
   };
 }
 

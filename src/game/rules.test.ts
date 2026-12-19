@@ -5,8 +5,10 @@ import {
   canFireWeapon,
   circleCollision,
   clampToBounds,
+  computeDynamicPlayerBounds,
   computeScoreGain,
   computeUpgradeCost,
+  computeVisibleHalfWidth,
   computeWeaponStats,
   getBossPhase,
   getNextWeaponId,
@@ -20,6 +22,53 @@ test('clampToBounds keeps player inside battlefield with margin', () => {
   const clamped = clampToBounds(99, -99, PLAYFIELD_BOUNDS, 1.2);
   assert.equal(clamped.x, PLAYFIELD_BOUNDS.maxX - 1.2);
   assert.equal(clamped.z, PLAYFIELD_BOUNDS.minZ + 1.2);
+});
+
+test('computeDynamicPlayerBounds lets player reach full left/right viewport edges across aspects', () => {
+  const desktop = computeDynamicPlayerBounds({
+    camY: 28.5,
+    camZ: 16.5,
+    lookZ: -0.5,
+    fovDeg: 46,
+    aspect: 1220 / 900,
+    z: 8.4,
+    camFollowFactor: 0.12,
+  });
+  const landscape = computeDynamicPlayerBounds({
+    camY: 28.5,
+    camZ: 16.5,
+    lookZ: -0.5,
+    fovDeg: 46,
+    aspect: 844 / 390,
+    z: 8.4,
+    camFollowFactor: 0.12,
+  });
+  const portrait = computeDynamicPlayerBounds({
+    camY: 28.5,
+    camZ: 16.5,
+    lookZ: -0.5,
+    fovDeg: 82,
+    aspect: 390 / 844,
+    z: 8.4,
+    camFollowFactor: 0.12,
+  });
+
+  // Desktop and wide/landscape must allow moving far past old -14.5 wall on the left
+  assert.ok(desktop.minX < -17, `Expected desktop minX < -17, got ${desktop.minX}`);
+  assert.ok(landscape.minX < desktop.minX - 6, `Expected landscape minX much wider than desktop`);
+  assert.equal(desktop.minX, -desktop.maxX);
+
+  // Portrait stays narrower than desktop so wings remain inside the phone viewport
+  assert.ok(portrait.minX > desktop.minX, `Expected portrait bounds narrower than desktop`);
+  const rawHalf = computeVisibleHalfWidth({
+    camY: 28.5,
+    camZ: 16.5,
+    lookZ: -0.5,
+    fovDeg: 46,
+    aspect: 1220 / 900,
+    z: 0,
+  });
+  assert.ok(rawHalf > 18 && rawHalf < 21);
 });
 
 test('circleCollision detects overlap and separation', () => {

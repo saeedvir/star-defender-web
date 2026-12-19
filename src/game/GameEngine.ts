@@ -22,6 +22,7 @@ import {
   canFireWeapon,
   circleCollision,
   clampToBounds,
+  computeDynamicPlayerBounds,
   computeScoreGain,
   computeWeaponStats,
   getBossPhase,
@@ -432,6 +433,20 @@ export class GameEngine {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
   }
 
+  private getPlayerBounds(z: number): { minX: number; maxX: number; minZ: number; maxZ: number } {
+    return computeDynamicPlayerBounds({
+      camY: 28.5,
+      camZ: 16.5,
+      lookZ: -0.5,
+      fovDeg: this.camera.fov,
+      aspect: this.camera.aspect,
+      z,
+      camFollowFactor: 0.12,
+      baseBounds: PLAYFIELD_BOUNDS,
+      maxHalfWidth: 34,
+    });
+  }
+
   private handleResize(): void {
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
@@ -440,6 +455,13 @@ export class GameEngine {
     this.camera.fov = this.camera.aspect < 1 ? Math.min(82, 46 / Math.max(0.54, this.camera.aspect * 0.92)) : 46;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
+    if (this.screen === 'playing' || this.screen === 'paused') {
+      const bounds = this.getPlayerBounds(this.playerZ);
+      const c = clampToBounds(this.playerX, this.playerZ, bounds, 2.35, 1.35);
+      this.playerX = c.x;
+      this.playerZ = c.z;
+      this.playerRig.group.position.set(this.playerX, 0, this.playerZ);
+    }
     this.renderer.render(this.world.scene, this.camera);
   }
 
@@ -815,7 +837,8 @@ export class GameEngine {
     this.ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.ndc, this.camera);
     if (this.raycaster.ray.intersectPlane(this.playPlane, this.hitPoint)) {
-      const c = clampToBounds(this.hitPoint.x, this.hitPoint.z, PLAYFIELD_BOUNDS, 1.3);
+      const bounds = this.getPlayerBounds(this.hitPoint.z);
+      const c = clampToBounds(this.hitPoint.x, this.hitPoint.z, bounds, 2.35, 1.35);
       this.pointerTargetX = c.x;
       this.pointerTargetZ = c.z;
       this.pointerActive = true;
@@ -1029,7 +1052,8 @@ export class GameEngine {
       }
     }
 
-    const clamped = clampToBounds(this.playerX, this.playerZ, PLAYFIELD_BOUNDS, 1.3);
+    const bounds = this.getPlayerBounds(this.playerZ);
+    const clamped = clampToBounds(this.playerX, this.playerZ, bounds, 2.35, 1.35);
     this.playerX = clamped.x;
     this.playerZ = clamped.z;
 
