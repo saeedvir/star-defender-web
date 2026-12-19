@@ -987,11 +987,13 @@ export class GameEngine {
   }
 
   private animateEngineFlames(t: number, mult: number): void {
-    const flicker = 0.85 + Math.sin(t * 48) * 0.15 + Math.cos(t * 31) * 0.08;
+    const flicker = 0.86 + Math.sin(t * 52) * 0.14 + Math.cos(t * 33) * 0.08;
     for (let i = 0; i < this.playerRig.engineFlames.length; i++) {
       const f = this.playerRig.engineFlames[i];
-      const base = i === 2 ? 0.72 : 1.0;
-      f.scale.set(base, base, base * flicker * mult);
+      const isCenter = i === this.playerRig.engineFlames.length - 1;
+      const isInner = !isCenter && i % 2 === 1;
+      const base = isCenter ? 0.68 : isInner ? 0.96 : 1.0;
+      f.scale.set(base, base, base * flicker * mult * (isInner ? 1.08 : 1.0));
     }
   }
 
@@ -1107,35 +1109,35 @@ export class GameEngine {
 
     switch (this.activeWeapon) {
       case 'machine_gun': {
-        this.spawnPlayerProjectile('machine_gun', px - 1.25, pz - 0.7, 0, -spd, stats.damage, 0.42, false, 0, false);
-        this.spawnPlayerProjectile('machine_gun', px + 1.25, pz - 0.7, 0, -spd, stats.damage, 0.42, false, 0, false);
+        this.spawnPlayerProjectile('machine_gun', px - 1.56, pz - 0.95, 0, -spd, stats.damage, 0.42, false, 0, false);
+        this.spawnPlayerProjectile('machine_gun', px + 1.56, pz - 0.95, 0, -spd, stats.damage, 0.42, false, 0, false);
         if (this.extraShots > 0) {
-          this.spawnPlayerProjectile('machine_gun', px, pz - 1.2, 0, -spd * 1.05, stats.damage * 0.9, 0.42, false, 0, false);
+          this.spawnPlayerProjectile('machine_gun', px, pz - 1.65, 0, -spd * 1.05, stats.damage * 0.9, 0.42, false, 0, false);
         }
         break;
       }
       case 'laser': {
-        this.spawnPlayerProjectile('laser', px, pz - 1.4, 0, -spd, stats.damage, 0.65, true, 0, false);
+        this.spawnPlayerProjectile('laser', px, pz - 1.6, 0, -spd, stats.damage, 0.65, true, 0, false);
         if (this.extraShots > 0) {
-          this.spawnPlayerProjectile('laser', px - 1.0, pz - 1.0, -2.5, -spd, stats.damage * 0.75, 0.5, true, 0, false);
-          this.spawnPlayerProjectile('laser', px + 1.0, pz - 1.0, 2.5, -spd, stats.damage * 0.75, 0.5, true, 0, false);
+          this.spawnPlayerProjectile('laser', px - 1.56, pz - 0.95, -2.5, -spd, stats.damage * 0.75, 0.5, true, 0, false);
+          this.spawnPlayerProjectile('laser', px + 1.56, pz - 0.95, 2.5, -spd, stats.damage * 0.75, 0.5, true, 0, false);
         }
-        this.effects.spawnBurst(px, pz - 1.5, wDef.hexColor, 3, 5, 0.35, 0.14);
+        this.effects.spawnBurst(px, pz - 1.6, wDef.hexColor, 3, 5, 0.35, 0.14);
         break;
       }
       case 'homing': {
         const count = this.extraShots > 0 ? 3 : 2;
         for (let i = 0; i < count; i++) {
-          const offset = (i - (count - 1) / 2) * 1.1;
-          this.spawnPlayerProjectile('homing', px + offset, pz - 0.6, offset * 3.5, -spd * 0.85, stats.damage, 0.65, false, 2.0, true);
+          const offset = (i - (count - 1) / 2) * 1.56;
+          this.spawnPlayerProjectile('homing', px + offset, pz - 0.85, offset * 3.0, -spd * 0.85, stats.damage, 0.65, false, 2.0, true);
         }
         break;
       }
       case 'plasma': {
-        this.spawnPlayerProjectile('plasma', px, pz - 1.1, 0, -spd, stats.damage, 0.85, false, 3.2, false);
+        this.spawnPlayerProjectile('plasma', px, pz - 1.35, 0, -spd, stats.damage, 0.85, false, 3.2, false);
         if (this.extraShots > 0) {
-          this.spawnPlayerProjectile('plasma', px - 1.2, pz - 0.8, -5, -spd * 0.95, stats.damage * 0.7, 0.65, false, 2.4, false);
-          this.spawnPlayerProjectile('plasma', px + 1.2, pz - 0.8, 5, -spd * 0.95, stats.damage * 0.7, 0.65, false, 2.4, false);
+          this.spawnPlayerProjectile('plasma', px - 1.56, pz - 0.95, -5, -spd * 0.95, stats.damage * 0.7, 0.65, false, 2.4, false);
+          this.spawnPlayerProjectile('plasma', px + 1.56, pz - 0.95, 5, -spd * 0.95, stats.damage * 0.7, 0.65, false, 2.4, false);
         }
         this.camShakeTrauma = Math.min(1, this.camShakeTrauma + 0.14);
         break;

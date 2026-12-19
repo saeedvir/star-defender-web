@@ -11,13 +11,17 @@ import type {
 } from '../game/types';
 
 export function PauseModal({
+  isFullscreen,
   onResume,
   onRestart,
+  onToggleFullscreen,
   onOpenSettings,
   onQuitTitle,
 }: {
+  isFullscreen: boolean;
   onResume: () => void;
   onRestart: () => void;
+  onToggleFullscreen: () => void;
   onOpenSettings: () => void;
   onQuitTitle: () => void;
 }) {
@@ -33,6 +37,9 @@ export function PauseModal({
         <div className="flex flex-col gap-2.5">
           <button type="button" onClick={onResume} className="sv-btn-primary sv-chamfer-sm py-3 text-sm uppercase">
             Resume
+          </button>
+          <button type="button" onClick={onToggleFullscreen} className="sv-btn-secondary sv-chamfer-sm py-2.5 text-xs uppercase">
+            {isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
           </button>
           <button type="button" onClick={onRestart} className="sv-btn-secondary sv-chamfer-sm py-2.5 text-xs uppercase">
             Restart Mission

@@ -144,3 +144,60 @@
 .sv-scroll::-webkit-scrollbar-thumb:hover {
   background: #38f29c;
 }
+
+.sv-safe-inset {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+  padding-right: max(0.5rem, env(safe-area-inset-right));
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  padding-left: max(0.5rem, env(safe-area-inset-left));
+}
+
+.sv-joystick-knob {
+  transition: transform 60ms linear;
+  will-change: transform;
+}
+
+/* Responsive HUD switch: landscape phones (height <= 520px) stay on mobile touch controls */
+.sv-hud-mobile {
+  display: flex;
+}
+.sv-hud-desktop {
+  display: none;
+}
+.sv-canvas-playing {
+  right: 0;
+}
+.sv-lowhp-overlay {
+  right: 0;
+}
+
+@media (min-width: 768px) and (min-height: 521px) {
+  .sv-hud-mobile {
+    display: none;
+  }
+  .sv-hud-desktop {
+    display: flex;
+  }
+  .sv-canvas-playing {
+    right: 220px;
+  }
+  .sv-lowhp-overlay {
+    right: 220px;
+  }
+}
+
+/* Mobile landscape optimization: keep HUD compact along edges */
+@media (max-height: 520px) and (orientation: landscape) {
+  .sv-mobile-joy {
+    width: 68px !important;
+    height: 68px !important;
+  }
+  .sv-mobile-fire {
+    width: 58px !important;
+    height: 58px !important;
+  }
+  .sv-mobile-weapons {
+    max-width: 340px !important;
+  }
+}
+

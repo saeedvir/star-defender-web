@@ -11,14 +11,29 @@ import { TitleOverlay } from './components/TitleOverlay';
 import { GameEngine } from './game/GameEngine';
 import { createDefaultSaveData } from './game/rules';
 import type { GameSettings, HudSnapshot, ModalView, SaveData, ShipUpgrades } from './game/types';
+import { useViewportControls } from './hooks/useViewportControls';
 
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
+  const { isFullscreen, isPortraitMobile, toggleFullscreen, rotateToLandscape } =
+    useViewportControls();
 
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [saveData, setSaveData] = useState<SaveData>(() => createDefaultSaveData());
   const [modal, setModal] = useState<ModalView>('none');
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.code === 'KeyF' && !e.repeat) {
+        toggleFullscreen();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [toggleFullscreen]);
 
   useEffect(() => {
     const mountEl = canvasMountRef.current;
@@ -84,7 +99,7 @@ export default function App() {
       <div
         ref={canvasMountRef}
         data-testid="game-canvas"
-        className={`absolute inset-y-0 left-0 ${isDesktopPlaying ? 'right-0 md:right-[220px]' : 'right-0'}`}
+        className={`absolute inset-y-0 left-0 ${isDesktopPlaying ? 'sv-canvas-playing' : 'right-0'}`}
       />
 
       {/* Title Screen */}
@@ -93,10 +108,14 @@ export default function App() {
           highScore={saveData.highScore}
           unlockedMission={saveData.unlockedMission}
           upgradePoints={saveData.upgradePoints}
+          isFullscreen={isFullscreen}
+          isPortraitMobile={isPortraitMobile}
           onStart={handleStart}
           onOpenMissions={() => setModal('missions')}
           onOpenUpgrades={() => setModal('upgrades')}
           onOpenSettings={() => setModal('settings')}
+          onToggleFullscreen={toggleFullscreen}
+          onRotateLandscape={rotateToLandscape}
         />
       )}
 
@@ -104,10 +123,14 @@ export default function App() {
       {hud && hud.screen !== 'title' && (
         <GameHud
           hud={hud}
+          isFullscreen={isFullscreen}
+          isPortraitMobile={isPortraitMobile}
           onSelectWeapon={(id) => engineRef.current?.selectWeapon(id)}
           onTriggerNova={() => engineRef.current?.triggerNovaSpecial()}
           onTogglePause={() => engineRef.current?.togglePause()}
           onToggleMute={() => engineRef.current?.toggleMute()}
+          onToggleFullscreen={toggleFullscreen}
+          onRotateLandscape={rotateToLandscape}
           onRestart={() => engineRef.current?.restartMission()}
           onTouchMove={(dx, dz) => engineRef.current?.setTouchMove(dx, dz)}
           onTouchFire={(active) => engineRef.current?.setTouchFire(active)}
@@ -117,8 +140,10 @@ export default function App() {
       {/* Pause Modal */}
       {hud?.screen === 'paused' && modal === 'none' && (
         <PauseModal
+          isFullscreen={isFullscreen}
           onResume={() => engineRef.current?.togglePause()}
           onRestart={() => engineRef.current?.restartMission()}
+          onToggleFullscreen={toggleFullscreen}
           onOpenSettings={() => setModal('settings')}
           onQuitTitle={() => {
             setModal('none');
