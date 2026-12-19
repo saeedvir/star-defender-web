@@ -31,6 +31,7 @@ import {
   PLAYFIELD_BOUNDS,
   selectRandomPowerUp,
   steerAngle,
+  stepWaveProgression,
 } from './rules';
 import { SaveManager } from './SaveManager';
 import type {
@@ -1337,43 +1338,46 @@ export class GameEngine {
       }
     }
 
-    if (this.bossWarningTimer > 0) {
-      this.bossWarningTimer -= dt;
-      if (this.bossWarningTimer <= 0 && m.boss && !this.bossSpawned) {
-        this.spawnBoss(m.boss);
-      }
-      return;
-    }
+    const prog = stepWaveProgression({
+      state: {
+        waveIndex: this.waveIndex,
+        waveSpawned: this.waveSpawned,
+        waveDelayTimer: this.waveDelayTimer,
+        bossWarningTimer: this.bossWarningTimer,
+        bossSpawned: this.bossSpawned,
+      },
+      dt,
+      totalWaves: m.waves.length,
+      waveDelays: m.waves.map((w) => w.delay),
+      hasBoss: Boolean(m.boss),
+      enemiesRemaining: this.enemies.length,
+      bossActive: Boolean(this.boss),
+    });
 
-    if (this.waveIndex < m.waves.length) {
+    const prevWaveIndex = this.waveIndex;
+    this.waveIndex = prog.state.waveIndex;
+    this.waveSpawned = prog.state.waveSpawned;
+    this.waveDelayTimer = prog.state.waveDelayTimer;
+    this.bossWarningTimer = prog.state.bossWarningTimer;
+    this.bossSpawned = prog.state.bossSpawned;
+    if (this.waveIndex !== prevWaveIndex) this.hudDirty = true;
+
+    if (prog.action === 'spawn_wave') {
       const wave = m.waves[this.waveIndex];
-      if (!this.waveSpawned) {
-        this.waveDelayTimer -= dt;
-        if (this.waveDelayTimer <= 0) {
-          this.spawnWave(wave.enemyType, wave.count, wave.pattern, wave.spawnSide, wave.hpScale ?? 1, wave.speedScale ?? 1);
-          if (wave.escortType && wave.escortCount) {
-            this.spawnWave(wave.escortType, wave.escortCount, 'sine', 'sides', wave.hpScale ?? 1, wave.speedScale ?? 1);
-          }
-          this.waveSpawned = true;
-          this.hudDirty = true;
+      if (wave) {
+        this.spawnWave(wave.enemyType, wave.count, wave.pattern, wave.spawnSide, wave.hpScale ?? 1, wave.speedScale ?? 1);
+        if (wave.escortType && wave.escortCount) {
+          this.spawnWave(wave.escortType, wave.escortCount, 'sine', 'sides', wave.hpScale ?? 1, wave.speedScale ?? 1);
         }
-      } else if (this.enemies.length === 0) {
-        this.waveIndex++;
-        this.waveSpawned = false;
-        this.waveDelayTimer = this.waveIndex < m.waves.length ? m.waves[this.waveIndex].delay : 0.8;
         this.hudDirty = true;
       }
-      return;
-    }
-
-    // All waves cleared -> trigger boss or complete mission
-    if (m.boss && !this.bossSpawned) {
-      this.bossSpawned = true;
-      this.bossWarningTimer = 1.9;
+    } else if (prog.action === 'start_boss_warning' && m.boss) {
       this.audio.playBossWarning();
       this.showToast(`WARNING · ${BOSSES[m.boss].name}`, '#f25555');
       this.hudDirty = true;
-    } else if (!m.boss && this.enemies.length === 0) {
+    } else if (prog.action === 'spawn_boss' && m.boss) {
+      this.spawnBoss(m.boss);
+    } else if (prog.action === 'complete_mission') {
       this.completeMission();
     }
   }
@@ -1554,7 +1558,7 @@ export class GameEngine {
           const step = Math.min(dist, e.speed * dt);
           e.x += (dx / dist) * step;
           e.z += (dz / dist) * step;
-          e.vx = (dx / dist) * step / dt;
+          e.vx = dt > 0.0001 ? ((dx / dist) * step) / dt : 0;
         }
       }
 
@@ -1579,12 +1583,22 @@ export class GameEngine {
         e.rig.limbs[4].rotation.z += dt * 2.4;
       }
 
-      // Hit flash decay
+      // Hit flash decay (reset body armor back to unlit, keep trim glowing)
       if (e.hitFlash > 0) {
         e.hitFlash = Math.max(0, e.hitFlash - dt * 8);
-        for (const mat of e.rig.flashMaterials) {
-          mat.emissive.setHex(e.hitFlash > 0.2 ? 0xffffff : ENEMIES[e.type].hexColor);
-          mat.emissiveIntensity = e.hitFlash > 0.2 ? 1.8 : 0.45;
+        const flashing = e.hitFlash > 0.2;
+        for (let mIdx = 0; mIdx < e.rig.flashMaterials.length; mIdx++) {
+          const mat = e.rig.flashMaterials[mIdx];
+          if (flashing) {
+            mat.emissive.setHex(0xffffff);
+            mat.emissiveIntensity = 1.8;
+          } else if (mIdx === 0) {
+            mat.emissive.setHex(0x000000);
+            mat.emissiveIntensity = 0;
+          } else {
+            mat.emissive.setHex(ENEMIES[e.type].hexColor);
+            mat.emissiveIntensity = 0.65;
+          }
         }
       }
 
@@ -1710,9 +1724,19 @@ export class GameEngine {
 
     if (b.hitFlash > 0) {
       b.hitFlash = Math.max(0, b.hitFlash - dt * 7);
-      for (const m of b.rig.flashMaterials) {
-        m.emissive.setHex(b.hitFlash > 0.2 ? 0xffffff : b.type === 'overlord' ? 0xb5321b : 0x188f4c);
-        m.emissiveIntensity = b.hitFlash > 0.2 ? 1.8 : 0.9;
+      const flashing = b.hitFlash > 0.2;
+      for (let mIdx = 0; mIdx < b.rig.flashMaterials.length; mIdx++) {
+        const m = b.rig.flashMaterials[mIdx];
+        if (flashing) {
+          m.emissive.setHex(0xffffff);
+          m.emissiveIntensity = 1.8;
+        } else if (mIdx === 0) {
+          m.emissive.setHex(0x000000);
+          m.emissiveIntensity = 0;
+        } else {
+          m.emissive.setHex(b.type === 'overlord' ? 0xc2351b : 0x169c52);
+          m.emissiveIntensity = 1.25;
+        }
       }
     }
 
@@ -1844,7 +1868,10 @@ export class GameEngine {
   private updateProjectiles(dt: number): void {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
-      if (!p.active) continue;
+      if (!p.active) {
+        this.projectiles.splice(i, 1);
+        continue;
+      }
       p.life -= dt;
       if (p.life <= 0) {
         this.removeProjectileMesh(p);
@@ -1868,6 +1895,7 @@ export class GameEngine {
         if (this.boss && !this.boss.dying) {
           const d2 = (this.boss.x - p.x) ** 2 + (this.boss.z - p.z) ** 2;
           if (d2 < bestD2) {
+            bestD2 = d2;
             tx = this.boss.x;
             tz = this.boss.z;
           }
@@ -1888,7 +1916,8 @@ export class GameEngine {
       p.z += p.vz * dt;
       p.mesh.position.set(p.x, 0.14, p.z);
 
-      if (p.x < -19 || p.x > 19 || p.z < -18 || p.z > 16) {
+      const cullHalfX = Math.max(22, this.getPlayerBounds(p.z).maxX + 4.5);
+      if (p.x < -cullHalfX || p.x > cullHalfX || p.z < -19 || p.z > 16.5) {
         this.removeProjectileMesh(p);
         this.projectiles.splice(i, 1);
         continue;
@@ -2201,12 +2230,14 @@ export class GameEngine {
   }
 
   private completeMission(): void {
+    if (this.screen !== 'playing') return;
     const m = this.currentMission;
     this.addScore(m.rewardScore);
     this.lastRewardScore = m.rewardScore;
-    this.lastRewardPoints = m.rewardUpgradePoints;
 
     const alreadyDone = this.saveData.completedMissions.includes(m.id);
+    const awardedPoints = alreadyDone ? Math.ceil(m.rewardUpgradePoints * 0.5) : m.rewardUpgradePoints;
+    this.lastRewardPoints = awardedPoints;
     const completed = alreadyDone
       ? this.saveData.completedMissions
       : [...this.saveData.completedMissions, m.id].sort((a, b) => a - b);
@@ -2218,7 +2249,7 @@ export class GameEngine {
       highScore: Math.max(this.saveData.highScore, this.score),
       unlockedMission: nextUnlock,
       completedMissions: completed,
-      upgradePoints: this.saveData.upgradePoints + (alreadyDone ? Math.ceil(m.rewardUpgradePoints * 0.5) : m.rewardUpgradePoints),
+      upgradePoints: this.saveData.upgradePoints + awardedPoints,
     };
     SaveManager.save(this.saveData);
 

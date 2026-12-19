@@ -16,6 +16,7 @@ import {
   sanitizeSaveData,
   selectRandomPowerUp,
   steerAngle,
+  stepWaveProgression,
 } from './rules';
 
 test('clampToBounds keeps player inside battlefield with margin', () => {
@@ -223,4 +224,157 @@ test('computeUpgradeCost scales linearly and sanitizeSaveData guards bad storage
   assert.equal(clean.upgrades.hullLevel, 5);
   assert.equal(clean.settings.difficulty, 'normal');
   assert.equal(clean.settings.musicVolume, 1);
+});
+
+test('stepWaveProgression advances 2-wave boss mission (M-07/M-10) through warning to boss spawn and completion', () => {
+  let state = {
+    waveIndex: 0,
+    waveSpawned: false,
+    waveDelayTimer: 0.2,
+    bossWarningTimer: 0,
+    bossSpawned: false,
+  };
+
+  // Wave 1 spawns
+  let r = stepWaveProgression({
+    state,
+    dt: 0.25,
+    totalWaves: 2,
+    waveDelays: [0.9, 1.1],
+    hasBoss: true,
+    enemiesRemaining: 0,
+    bossActive: false,
+  });
+  state = r.state;
+  assert.equal(r.action, 'spawn_wave');
+  assert.equal(state.waveIndex, 0);
+  assert.equal(state.waveSpawned, true);
+
+  // Wave 1 cleared -> enters wave 2 delay
+  r = stepWaveProgression({
+    state,
+    dt: 0.016,
+    totalWaves: 2,
+    waveDelays: [0.9, 1.1],
+    hasBoss: true,
+    enemiesRemaining: 0,
+    bossActive: false,
+  });
+  state = r.state;
+  assert.equal(r.action, 'none');
+  assert.equal(state.waveIndex, 1);
+  assert.equal(state.waveSpawned, false);
+
+  // Wave 2 spawns
+  r = stepWaveProgression({
+    state,
+    dt: 1.2,
+    totalWaves: 2,
+    waveDelays: [0.9, 1.1],
+    hasBoss: true,
+    enemiesRemaining: 0,
+    bossActive: false,
+  });
+  state = r.state;
+  assert.equal(r.action, 'spawn_wave');
+  assert.equal(state.waveIndex, 1);
+
+  // Wave 2 cleared -> waveIndex reaches 2
+  r = stepWaveProgression({
+    state,
+    dt: 0.016,
+    totalWaves: 2,
+    waveDelays: [0.9, 1.1],
+    hasBoss: true,
+    enemiesRemaining: 0,
+    bossActive: false,
+  });
+  state = r.state;
+  assert.equal(state.waveIndex, 2);
+
+  // Triggers boss warning without prematurely marking bossSpawned true
+  r = stepWaveProgression({
+    state,
+    dt: 0.016,
+    totalWaves: 2,
+    waveDelays: [0.9, 1.1],
+    hasBoss: true,
+    enemiesRemaining: 0,
+    bossActive: false,
+  });
+  state = r.state;
+  assert.equal(r.action, 'start_boss_warning');
+  assert.equal(state.bossSpawned, false);
+  assert.ok(state.bossWarningTimer > 0);
+
+  // During warning countdown -> none
+  r = stepWaveProgression({
+    state,
+    dt: 0.5,
+    totalWaves: 2,
+    waveDelays: [0.9, 1.1],
+    hasBoss: true,
+    enemiesRemaining: 0,
+    bossActive: false,
+  });
+  state = r.state;
+  assert.equal(r.action, 'none');
+  assert.equal(state.bossSpawned, false);
+
+  // Warning finishes -> MUST spawn boss!
+  r = stepWaveProgression({
+    state,
+    dt: 2.0,
+    totalWaves: 2,
+    waveDelays: [0.9, 1.1],
+    hasBoss: true,
+    enemiesRemaining: 0,
+    bossActive: false,
+  });
+  state = r.state;
+  assert.equal(r.action, 'spawn_boss');
+  assert.equal(state.bossSpawned, true);
+
+  // While boss is alive -> none
+  r = stepWaveProgression({
+    state,
+    dt: 0.016,
+    totalWaves: 2,
+    waveDelays: [0.9, 1.1],
+    hasBoss: true,
+    enemiesRemaining: 0,
+    bossActive: true,
+  });
+  assert.equal(r.action, 'none');
+
+  // Once boss is defeated (no longer active) -> completes mission
+  r = stepWaveProgression({
+    state,
+    dt: 0.016,
+    totalWaves: 2,
+    waveDelays: [0.9, 1.1],
+    hasBoss: true,
+    enemiesRemaining: 0,
+    bossActive: false,
+  });
+  assert.equal(r.action, 'complete_mission');
+});
+
+test('stepWaveProgression completes non-boss missions after final wave is cleared', () => {
+  const r = stepWaveProgression({
+    state: {
+      waveIndex: 4,
+      waveSpawned: false,
+      waveDelayTimer: 0,
+      bossWarningTimer: 0,
+      bossSpawned: false,
+    },
+    dt: 0.016,
+    totalWaves: 4,
+    waveDelays: [0.8, 1.0, 1.0, 1.0],
+    hasBoss: false,
+    enemiesRemaining: 0,
+    bossActive: false,
+  });
+  assert.equal(r.action, 'complete_mission');
 });

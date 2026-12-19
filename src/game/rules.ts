@@ -295,6 +295,86 @@ export function computeUpgradeCost(currentLevel: number): number {
   return currentLevel + 1;
 }
 
+export interface WaveProgressionState {
+  waveIndex: number;
+  waveSpawned: boolean;
+  waveDelayTimer: number;
+  bossWarningTimer: number;
+  bossSpawned: boolean;
+}
+
+export type WaveProgressionAction =
+  | 'none'
+  | 'spawn_wave'
+  | 'start_boss_warning'
+  | 'spawn_boss'
+  | 'complete_mission';
+
+/**
+ * Pure mission wave/boss progression step.
+ * Keeps `bossSpawned` false during the warning countdown so the boss ALWAYS spawns
+ * once the warning timer expires (fixing the Mission 7 / Mission 10 soft-lock).
+ */
+export function stepWaveProgression(params: {
+  state: WaveProgressionState;
+  dt: number;
+  totalWaves: number;
+  waveDelays: number[];
+  hasBoss: boolean;
+  enemiesRemaining: number;
+  bossActive: boolean;
+  bossWarningDuration?: number;
+}): { state: WaveProgressionState; action: WaveProgressionAction } {
+  const s: WaveProgressionState = { ...params.state };
+  const warningDuration = params.bossWarningDuration ?? 1.9;
+
+  if (s.bossWarningTimer > 0) {
+    s.bossWarningTimer -= params.dt;
+    if (s.bossWarningTimer <= 0) {
+      s.bossWarningTimer = 0;
+      if (params.hasBoss && !s.bossSpawned) {
+        s.bossSpawned = true;
+        return { state: s, action: 'spawn_boss' };
+      }
+    }
+    return { state: s, action: 'none' };
+  }
+
+  if (s.waveIndex < params.totalWaves) {
+    if (!s.waveSpawned) {
+      s.waveDelayTimer -= params.dt;
+      if (s.waveDelayTimer <= 0) {
+        s.waveDelayTimer = 0;
+        s.waveSpawned = true;
+        return { state: s, action: 'spawn_wave' };
+      }
+    } else if (params.enemiesRemaining === 0) {
+      s.waveIndex += 1;
+      s.waveSpawned = false;
+      s.waveDelayTimer = s.waveIndex < params.totalWaves ? (params.waveDelays[s.waveIndex] ?? 0.8) : 0.8;
+    }
+    return { state: s, action: 'none' };
+  }
+
+  // All waves cleared
+  if (params.hasBoss) {
+    if (!s.bossSpawned) {
+      s.bossWarningTimer = warningDuration;
+      return { state: s, action: 'start_boss_warning' };
+    }
+    // Safeguard: boss was spawned and is no longer active -> complete mission
+    if (!params.bossActive) {
+      return { state: s, action: 'complete_mission' };
+    }
+    return { state: s, action: 'none' };
+  }
+
+  if (params.enemiesRemaining === 0) {
+    return { state: s, action: 'complete_mission' };
+  }
+  return { state: s, action: 'none' };
+}
+
 export function selectRandomPowerUp(
   missionId: number,
   unlockedWeapons: Record<WeaponId, boolean>,
