@@ -5,16 +5,17 @@
 **یک شوتر فضایی آرکیدی پیشرفته با گرافیک سه‌بعدی، الهام‌گرفته از Star Defender، که کاملاً در مرورگر اجرا می‌شود.**
 ساخته‌شده با React، Three.js و Vite — بدون نیاز به نصب، بدون سرور، بدون دانلود آسِت: تمام مدل‌ها، بافت‌ها و صداها به‌صورت رویه‌ای (procedural) در لحظه ساخته می‌شوند.
 
-فارسی | [**English**](./README.md)**[انگلیسی]**
+**نسخه آنلاین:** [tools.azaran-code.ir/public/games/star-defender](https://tools.azaran-code.ir/public/games/star-defender/?v1.1)
+
+فارسی | [انگلیسی](./README.md)
+
+![ستار وانگارد — تصویر](public/intro.png)
 
 | | |
 |---|---|
 | پروانه | [MIT](./LICENSE) |
 | CI | [Build](https://github.com/saeedvir/star-defender-web/actions/workflows/build.yml) |
 | فناوری‌ها | React 19 · Three.js · Vite 8 · TypeScript · Tailwind CSS 4 |
-
-> [!TIP]
-> **نسخه آنلاین:** [saeedvir.github.io/star-defender-web](https://saeedvir.github.io/star-defender-web/)
 
 </div>
 

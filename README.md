@@ -3,16 +3,17 @@
 **An advanced 3D arcade space shooter inspired by Star Defender, running entirely in the browser.**
 Built with React, Three.js, and Vite — no installs required, no servers, no assets to download: every model, texture, and sound is generated procedurally at runtime.
 
+**Play the demo:** [tools.azaran-code.ir/public/games/star-defender](https://tools.azaran-code.ir/public/games/star-defender/?v1.1)
+
 **[فارسی (Persian)](./README.fa.md)** | English
+
+![Star Vanguard — screenshot](public/intro.png)
 
 | | |
 |---|---|
 | License | [MIT](./LICENSE) |
 | CI | [Build](https://github.com/saeedvir/star-defender-web/actions/workflows/build.yml) |
 | Tech | React 19 · Three.js · Vite 8 · TypeScript · Tailwind CSS 4 |
-
-> [!TIP]
-> **Play it online:** [saeedvir.github.io/star-defender-web](https://saeedvir.github.io/star-defender-web/)
 
 ## Features
 
