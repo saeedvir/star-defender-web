@@ -861,3 +861,97 @@ export function buildPowerUpMesh(type: PowerUpType): THREE.Group {
 
   return group;
 }
+
+// ---------- Template-based instancing ----------
+// Building rigs from scratch (ExtrudeGeometry, prims, materials) on every spawn costs
+// ~12-15 ms of main-thread time per wave on desktop CPUs — several dropped frames on
+// phones. Build each rig once as a template, then instantiate cheap clones that SHARE
+// geometries and all non-mutated materials. Only materials the engine mutates per
+// instance (hit flash / telegraph) are cloned per instance.
+
+const enemyTemplates = new Map<EnemyTypeId, EnemyRig>();
+const bossTemplates = new Map<BossTypeId, BossRig>();
+const powerupTemplates = new Map<PowerUpType, THREE.Group>();
+
+function cloneHierarchyWithMap(
+  root: THREE.Object3D,
+): { clone: THREE.Object3D; map: Map<THREE.Object3D, THREE.Object3D> } {
+  const map = new Map<THREE.Object3D, THREE.Object3D>();
+  const walk = (src: THREE.Object3D, parent: THREE.Object3D | null): THREE.Object3D => {
+    // clone(false) shares geometry and material references — cheap and pool-friendly
+    const inst = src.clone(false);
+    map.set(src, inst);
+    if (parent) parent.add(inst);
+    for (const child of src.children) walk(child, inst);
+    return inst;
+  };
+  // Clone the root itself so the instance keeps the template's object type (Group)
+  return { clone: walk(root, null), map };
+}
+
+function remapInstanceMaterials(
+  clone: THREE.Object3D,
+  templateMats: THREE.MeshStandardMaterial[],
+): THREE.MeshStandardMaterial[] {
+  const instanceMats = templateMats.map((m) => m.clone());
+  const matMap = new Map<THREE.Material, THREE.Material>();
+  templateMats.forEach((m, i) => matMap.set(m, instanceMats[i]));
+  clone.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if ((mesh as any).isMesh) {
+      const inst = matMap.get(mesh.material as THREE.Material);
+      if (inst) mesh.material = inst as THREE.Material;
+    }
+  });
+  return instanceMats;
+}
+
+/** Cheap per-enemy rig: shared geometries/materials, per-instance flash/telegraph materials. */
+export function createEnemyRigInstance(
+  type: EnemyTypeId,
+  textures: ProceduralTextureSet,
+): EnemyRig {
+  let tpl = enemyTemplates.get(type);
+  if (!tpl) {
+    tpl = buildEnemyModel(type, textures);
+    enemyTemplates.set(type, tpl);
+  }
+  const { clone, map } = cloneHierarchyWithMap(tpl.group);
+  const flashMaterials = remapInstanceMaterials(clone, tpl.flashMaterials);
+  const limbs = tpl.limbs.map((l) => map.get(l)).filter((o): o is THREE.Object3D => Boolean(o));
+  const shieldShell = tpl.shieldShell ? (map.get(tpl.shieldShell) as THREE.Mesh | undefined) : undefined;
+  const telegraphMat = tpl.telegraphMat
+    ? (flashMaterials[tpl.flashMaterials.indexOf(tpl.telegraphMat)] ??
+      tpl.telegraphMat.clone())
+    : undefined;
+  return { group: clone as THREE.Group, limbs, shieldShell, flashMaterials, telegraphMat };
+}
+
+/** Cheap per-boss rig from a cached template. */
+export function createBossRigInstance(
+  type: BossTypeId,
+  textures: ProceduralTextureSet,
+): BossRig {
+  let tpl = bossTemplates.get(type);
+  if (!tpl) {
+    tpl = buildBossModel(type, textures);
+    bossTemplates.set(type, tpl);
+  }
+  const { clone, map } = cloneHierarchyWithMap(tpl.group);
+  const flashMaterials = remapInstanceMaterials(clone, tpl.flashMaterials);
+  const limbs = tpl.limbs.map((l) => map.get(l)).filter((o): o is THREE.Object3D => Boolean(o));
+  const turrets = tpl.turrets.map((t) => map.get(t)).filter((o): o is THREE.Object3D => Boolean(o));
+  const coreMesh = map.get(tpl.coreMesh) as THREE.Mesh;
+  const shieldRing = map.get(tpl.shieldRing) as THREE.Mesh;
+  return { group: clone as THREE.Group, limbs, turrets, coreMesh, shieldRing, flashMaterials };
+}
+
+/** Cheap per-drop powerup: everything shared, only the Group is new. */
+export function createPowerUpMeshInstance(type: PowerUpType): THREE.Group {
+  let tpl = powerupTemplates.get(type);
+  if (!tpl) {
+    tpl = buildPowerUpMesh(type);
+    powerupTemplates.set(type, tpl);
+  }
+  return tpl.clone(true) as THREE.Group;
+}

@@ -6,11 +6,11 @@ import { POWERUPS } from '../data/powerups';
 import { WEAPON_ORDER, WEAPONS } from '../data/weapons';
 import { EffectsPool } from '../effects/EffectsPool';
 import {
-  buildBossModel,
-  buildEnemyModel,
   buildPlayerShip,
-  buildPowerUpMesh,
   createAsteroidGeometry,
+  createBossRigInstance,
+  createEnemyRigInstance,
+  createPowerUpMeshInstance,
   type BossRig,
   type EnemyRig,
   type PlayerShipRig,
@@ -156,6 +156,22 @@ function detectSoftwareWebGL(): boolean {
   }
 }
 
+// Phones/tablets: cap fragment cost (DPR, MSAA, shadows) — mobile GPUs are far more
+// fill-rate bound than desktops, and the default 'high' quality targeted desktops.
+function detectMobileDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const touchPoints = navigator.maxTouchPoints || 0;
+  // iPadOS reports a desktop UA; catch it via touch points + Apple vendor
+  const iPadOs = /Macintosh/i.test(ua) && touchPoints > 1;
+  return (
+    /Android|iPhone|iPad|iPod|Mobile|Silk/i.test(ua) ||
+    iPadOs ||
+    (touchPoints > 1 &&
+      Math.min(window.screen?.width || 0, window.screen?.height || 0) < 820)
+  );
+}
+
 export class GameEngine {
   private container: HTMLElement;
   private renderer: THREE.WebGLRenderer;
@@ -165,11 +181,36 @@ export class GameEngine {
   private effects: EffectsPool;
   private audio = new AudioManager();
   private isSoftwareGl: boolean;
+  private isMobileDevice: boolean;
   private resizeObserver: ResizeObserver;
 
   private frameId = 0;
   private lastTimestamp = 0;
   private disposed = false;
+
+  // Adaptive resolution (hardware GL only): tracks frame rate and scales the
+  // render target up/down between 0.7x and the quality cap so weak GPUs keep
+  // a smooth frame rate instead of dropping every other frame.
+  private resolutionCap = 2.0;
+  private adaptiveDpr = 1.0;
+  private fpsFrames = 0;
+  private fpsTime = 0;
+  private fpsLowStreak = 0;
+  private fpsHighStreak = 0;
+  private lastResolutionChange = 0;
+
+  // WebGL context loss (mobile GPUs kill GL contexts under memory pressure, e.g.
+  // during the effects-heavy boss death) — without preventDefault + recovery the
+  // renderer stops drawing and the game freezes on the last frame.
+  private contextLost = false;
+  private handleContextLostBound = (e: Event) => {
+    e.preventDefault();
+    this.contextLost = true;
+  };
+  private handleContextRestoredBound = () => {
+    this.contextLost = false;
+    this.lastTimestamp = performance.now();
+  };
 
   // Game state & persistence
   private saveData: SaveData;
@@ -272,6 +313,9 @@ export class GameEngine {
   };
   private enemyShotMat: THREE.MeshBasicMaterial;
   private enemySniperMat: THREE.MeshBasicMaterial;
+  // Shared per-weapon projectile materials — allocating (and disposing) a material
+  // per bullet caused constant GC churn on mobile during heavy fire.
+  private projMats: Record<WeaponId, THREE.MeshBasicMaterial>;
   private asteroidMat: THREE.MeshStandardMaterial;
 
   // Camera & feel
@@ -318,21 +362,28 @@ export class GameEngine {
     this.onHudUpdate = onHudUpdate;
     this.saveData = SaveManager.load();
     this.isSoftwareGl = detectSoftwareWebGL();
+    this.isMobileDevice = detectMobileDevice();
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
+      // MSAA doubles bandwidth on mobile tile GPUs; at DPR >= 2 the visual gain
+      // is marginal while the fill-rate cost is severe.
+      antialias: !this.isSoftwareGl && !this.isMobileDevice,
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
     this.applyQualityPixelRatio();
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    // Full-scene shadow pass + PCFSoft sampling in every lit material is one of
+    // the biggest per-pixel costs on mobile; the top-down view barely shows it.
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && !this.isMobileDevice;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
     this.container.appendChild(this.renderer.domElement);
+    this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLostBound, false);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.handleContextRestoredBound, false);
 
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
@@ -361,6 +412,10 @@ export class GameEngine {
 
     this.enemyShotMat = new THREE.MeshBasicMaterial({ color: 0xff6b52 });
     this.enemySniperMat = new THREE.MeshBasicMaterial({ color: 0xff5fd2 });
+    this.projMats = {} as Record<WeaponId, THREE.MeshBasicMaterial>;
+    for (const id of Object.keys(WEAPONS) as WeaponId[]) {
+      this.projMats[id] = new THREE.MeshBasicMaterial({ color: WEAPONS[id].hexColor });
+    }
     this.asteroidMat = new THREE.MeshStandardMaterial({
       color: 0x7a7169,
       roughness: 0.9,
@@ -430,8 +485,12 @@ export class GameEngine {
       return;
     }
     const q = this.saveData.settings.quality;
-    const cap = q === 'low' ? 1.0 : q === 'medium' ? 1.5 : 2.0;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
+    // Mobile GPUs are fill-rate bound: cap the framebuffer well below device DPR
+    // (phones advertise DPR 2.6-3.4; rendering native there is wasted resolution).
+    const cap = q === 'low' ? 1.0 : q === 'medium' ? 1.25 : this.isMobileDevice ? 1.5 : 2.0;
+    this.resolutionCap = cap;
+    this.adaptiveDpr = Math.min(window.devicePixelRatio || 1, cap);
+    this.renderer.setPixelRatio(this.adaptiveDpr);
   }
 
   private getPlayerBounds(z: number): { minX: number; maxX: number; minZ: number; maxZ: number } {
@@ -738,10 +797,14 @@ export class GameEngine {
   }
 
   private clearBattlefield(): void {
-    for (const e of this.enemies) this.world.scene.remove(e.rig.group);
+    for (const e of this.enemies) {
+      this.world.scene.remove(e.rig.group);
+      for (const m of e.rig.flashMaterials) m.dispose();
+    }
     this.enemies = [];
     if (this.boss) {
       this.world.scene.remove(this.boss.rig.group);
+      for (const m of this.boss.rig.flashMaterials) m.dispose();
       this.boss = null;
     }
     for (const p of this.powerUps) this.world.scene.remove(p.mesh);
@@ -756,7 +819,7 @@ export class GameEngine {
   private removeProjectileMesh(pr: Projectile): void {
     pr.active = false;
     this.world.scene.remove(pr.mesh);
-    (pr.mesh.material as THREE.Material).dispose();
+    // Materials are shared (per-weapon / enemy pool) — never dispose them here.
   }
 
   // ---------- Input Handlers ----------
@@ -897,22 +960,84 @@ export class GameEngine {
     const dt = Math.min(rawDt, 0.05);
     this.elapsedClock += dt;
 
-    if (this.screen === 'title') {
-      this.updateTitleScene(dt);
-    } else if (this.screen === 'playing') {
-      if (this.hitstopTimer > 0) {
-        this.hitstopTimer -= dt;
-        this.updateVisualShake(dt);
-      } else {
-        this.updateGameplay(dt);
+    // While the GL context is lost, skip simulation+render but keep the loop
+    // alive — three.js re-initializes all GL resources on restore.
+    if (!this.contextLost) {
+      // A throw anywhere here would otherwise kill the rAF chain and freeze the
+      // game on the last frame (reported on mobile boss kills). Log and continue.
+      try {
+        this.trackAdaptiveResolution(rawDt, now);
+
+        if (this.screen === 'title') {
+          this.updateTitleScene(dt);
+        } else if (this.screen === 'playing') {
+          if (this.hitstopTimer > 0) {
+            this.hitstopTimer -= dt;
+            this.updateVisualShake(dt);
+          } else {
+            this.updateGameplay(dt);
+          }
+        } else {
+          this.world.update(dt, 0.35);
+          this.effects.update(dt);
+        }
+
+        this.renderer.render(this.world.scene, this.camera);
+      } catch (err) {
+        console.error('[GameEngine] frame error (loop continues)', err);
+        if (typeof window !== 'undefined') {
+          (window as unknown as { __sdLastError?: string }).__sdLastError =
+            err instanceof Error ? err.stack : String(err);
+        }
       }
-    } else {
-      this.world.update(dt, 0.35);
-      this.effects.update(dt);
     }
 
-    this.renderer.render(this.world.scene, this.camera);
     this.scheduleNextFrame();
+  }
+
+  // ---------- Adaptive resolution ----------
+
+  private trackAdaptiveResolution(rawDt: number, now: number): void {
+    if (this.isSoftwareGl || this.disposed) return;
+    this.fpsFrames++;
+    this.fpsTime += rawDt;
+    if (this.fpsTime < 1.0) return;
+    const fps = this.fpsFrames / this.fpsTime;
+    this.fpsFrames = 0;
+    this.fpsTime = 0;
+    this.evaluateAdaptiveResolution(fps, now);
+  }
+
+  private evaluateAdaptiveResolution(fps: number, now: number): void {
+    if (fps < 47) {
+      this.fpsLowStreak++;
+      this.fpsHighStreak = 0;
+    } else if (fps > 57) {
+      this.fpsHighStreak++;
+      this.fpsLowStreak = 0;
+    } else {
+      // Inside the target band — hold steady
+      this.fpsLowStreak = 0;
+      this.fpsHighStreak = 0;
+      return;
+    }
+    // Rate-limit reallocations (they themselves cost a frame)
+    if (now - this.lastResolutionChange < 1500) return;
+    if (this.fpsLowStreak >= 2 && this.adaptiveDpr > 0.7) {
+      this.adaptiveDpr = Math.max(0.7, this.adaptiveDpr * 0.85);
+      this.applyAdaptiveResolution(now);
+    } else if (this.fpsHighStreak >= 5 && this.adaptiveDpr < this.resolutionCap) {
+      this.adaptiveDpr = Math.min(this.resolutionCap, this.adaptiveDpr * 1.12);
+      this.applyAdaptiveResolution(now);
+    }
+  }
+
+  private applyAdaptiveResolution(now: number): void {
+    this.lastResolutionChange = now;
+    this.renderer.setPixelRatio(this.adaptiveDpr);
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    this.renderer.setSize(w, h, false);
   }
 
   private updateTitleScene(dt: number): void {
@@ -1252,7 +1377,6 @@ export class GameEngine {
     splashRadius: number,
     homing: boolean,
   ): void {
-    const def = WEAPONS[weaponId];
     const geo =
       weaponId === 'laser'
         ? this.projGeos.laser
@@ -1262,7 +1386,7 @@ export class GameEngine {
         ? this.projGeos.plasma
         : this.projGeos.bolt;
 
-    const mat = new THREE.MeshBasicMaterial({ color: def.hexColor });
+    const mat = this.projMats[weaponId];
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(x, 0.12, z);
     const angle = Math.atan2(vx, vz);
@@ -1297,8 +1421,10 @@ export class GameEngine {
     damage: number,
     sniper = false,
   ): void {
-    const mat = (sniper ? this.enemySniperMat : this.enemyShotMat).clone();
-    const mesh = new THREE.Mesh(this.projGeos.enemyOrb, mat);
+    const mesh = new THREE.Mesh(
+      this.projGeos.enemyOrb,
+      sniper ? this.enemySniperMat : this.enemyShotMat,
+    );
     mesh.position.set(x, 0.15, z);
     if (sniper) mesh.scale.set(0.85, 0.85, 1.85);
     this.world.scene.add(mesh);
@@ -1420,7 +1546,7 @@ export class GameEngine {
       const anchorZ = -7.5 + (i % 2) * 2.5;
       const maxHp = Math.round(def.maxHp * m.hpMultiplier * diff.enemyHp * hpScale);
       const maxShield = Math.round(def.shield * m.hpMultiplier * diff.enemyHp);
-      const rig = buildEnemyModel(type, this.textures);
+      const rig = createEnemyRigInstance(type, this.textures);
       rig.group.position.set(sx, 0, sz);
       this.world.scene.add(rig.group);
 
@@ -1458,7 +1584,7 @@ export class GameEngine {
   private spawnBoss(type: BossTypeId): void {
     const def = BOSSES[type];
     const diff = getDifficultyMultipliers(this.saveData.settings.difficulty);
-    const rig = buildBossModel(type, this.textures);
+    const rig = createBossRigInstance(type, this.textures);
     rig.group.position.set(0, 0, -16);
     this.world.scene.add(rig.group);
 
@@ -1689,6 +1815,7 @@ export class GameEngine {
         this.addScore(BOSSES[b.type].score);
         this.kills++;
         this.world.scene.remove(b.rig.group);
+        for (const m of b.rig.flashMaterials) m.dispose();
         this.boss = null;
         this.completeMission();
       }
@@ -1809,6 +1936,9 @@ export class GameEngine {
   private killEnemy(e: EnemyEntity, idx: number, awardScore: boolean): void {
     this.enemies.splice(idx, 1);
     this.world.scene.remove(e.rig.group);
+    // Per-instance materials (hit flash / telegraph) must be freed — geometries are
+    // shared with the rig template and stay alive.
+    for (const m of e.rig.flashMaterials) m.dispose();
     const large = e.type === 'heavy' || e.type === 'elite' || e.type === 'shielded';
     this.effects.spawnBurst(e.x, e.z, ENEMIES[e.type].hexColor, large ? 22 : 12, large ? 13 : 9, large ? 1.0 : 0.72, large ? 0.55 : 0.4);
     this.effects.spawnRing(e.x, e.z, ENEMIES[e.type].hexColor, large ? 3.8 : 2.2, 0.34);
@@ -2013,7 +2143,7 @@ export class GameEngine {
   }
 
   private spawnPowerUp(type: PowerUpType, x: number, z: number): void {
-    const mesh = buildPowerUpMesh(type);
+    const mesh = createPowerUpMeshInstance(type);
     mesh.position.set(x, 0.25, z);
     this.world.scene.add(mesh);
     this.powerUps.push({
@@ -2361,6 +2491,8 @@ export class GameEngine {
     this.renderer.domElement.removeEventListener('wheel', this.handleWheelBound);
     window.removeEventListener('blur', this.handleBlurBound);
     document.removeEventListener('visibilitychange', this.handleVisibilityBound);
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLostBound);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.handleContextRestoredBound);
 
     this.clearBattlefield();
     this.audio.dispose();

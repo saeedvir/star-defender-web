@@ -6,6 +6,9 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    // Relative base so the production build works at any mount point
+    // (domain root, subdomain, or a subdirectory like /games/star-vanguard/).
+    base: './',
     plugins: [
       react(),
       tailwindcss(),
