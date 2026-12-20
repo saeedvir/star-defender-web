@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest a new weapon, mission, upgrade, or other idea.
+title: "[Feature]: "
+labels: [enhancement, triage]
+body:
+  - type: textarea
+    attributes:
+      label: Description
+      description: What would you like to change or add?
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Category
+      options:
+        - New weapon / enemy
+        - New mission / boss
+        - Balance change
+        - UI / HUD
+        - Performance
+        - Mobile / input
+        - Other
+    validations:
+      required: false
+  - type: textarea
+    attributes:
+      label: Additional context
